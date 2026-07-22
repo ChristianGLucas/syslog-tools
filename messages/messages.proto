@@ -259,7 +259,7 @@ message ParseFramedSyslogStreamOutput {
 // ---- ListFacilitiesAndSeverities ----
 
 message ListFacilitiesAndSeveritiesInput {
-  // Restrict the response to just "facilities" or just "severities".
+  // Restrict the response to just "facility" or just "severity".
   // Empty (default) returns both.
   string category = 1;
 }
