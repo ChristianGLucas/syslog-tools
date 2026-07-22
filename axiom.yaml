@@ -1,0 +1,112 @@
+name: christiangeorgelucas/syslog-tools
+version: 0.1.0
+language: go
+description: >-
+  Deterministic syslog WIRE MESSAGE parsing and construction — RFC 5424
+  (modern, with STRUCTURED-DATA) and RFC 3164 (legacy BSD) — decoding PRI into
+  facility+severity, extracting timestamp/hostname/app-name/procid/msgid/
+  message, parsing RFC 5424 structured-data elements, decoding a multi-line
+  log batch or an RFC 6587-framed byte stream into normalized records, and
+  encoding structured fields back into a well-formed RFC 5424 line. Wraps
+  leodido/go-syslog v4 (MIT), the maintained continuation of
+  influxdata/go-syslog. Distinct from HTTP access-log parsing (weblog-tools),
+  nginx config files (nginx-config-tools), and systemd unit files
+  (systemd-unit-tools) — this package is the syslog(3)/RFC 5424/RFC 3164
+  wire-message format specifically.
+nodes:
+    - name: DecodePriority
+      input: DecodePriorityInput
+      output: DecodePriorityOutput
+      description: >-
+        Decode a syslog PRI value into its facility and severity, both as a
+        number and as a name. Accepts a bare number ("165"), a bracketed
+        prefix ("<165>"), or a full syslog line beginning with one — useful
+        standalone when a caller already has a raw PRI and just needs it
+        decoded, without running a full message parse.
+    - name: ParseSyslogMessage
+      input: ParseSyslogMessageInput
+      output: SyslogMessage
+      description: >-
+        Parse one syslog line, auto-detecting whether it is RFC 5424 or RFC
+        3164 (BSD) format, into the canonical SyslogMessage record: PRI
+        decoded into facility/severity, timestamp/hostname/app-name/procid/
+        msgid/message extracted, and RFC 5424 STRUCTURED-DATA elements parsed
+        if present. The convenience entry point when the caller doesn't know
+        or doesn't care which RFC produced the line; use ParseRFC5424Message
+        or ParseRFC3164Message directly for format-specific options (optional
+        PRI, best-effort recovery, explicit year for RFC 3164). A line that
+        matches neither grammar returns ok=false with a structured error, not
+        a crash.
+    - name: ParseRFC5424Message
+      input: ParseRFC5424MessageInput
+      output: SyslogMessage
+      description: >-
+        Parse one RFC 5424 syslog line strictly as RFC 5424, with RFC
+        5424-specific options: optional_priority (accept a message with no
+        "<PRI>" prefix), best_effort (recover the fields collected before a
+        parse error instead of failing outright), and compliant_msg (enforce
+        the spec's BOM-prefixed UTF-8 MSG rule). Extracts VERSION, timestamp,
+        hostname, app-name, procid, msgid, every STRUCTURED-DATA element
+        (SD-ID + its SD-PARAM name/value pairs), and the free-form message.
+        Malformed input returns a structured error, never a crash.
+    - name: ParseRFC3164Message
+      input: ParseRFC3164MessageInput
+      output: SyslogMessage
+      description: >-
+        Parse one RFC 3164 (legacy BSD syslog) line strictly as RFC 3164:
+        `<PRI>Mon _2 HH:MM:SS HOSTNAME TAG[PID]: MESSAGE`. Since a Stamp-format
+        RFC 3164 timestamp carries no year, pass `year` to normalize it to an
+        RFC 3339 instant (0/unset leaves the normalized timestamp empty and
+        returns only the raw text) — or set rfc3339_timestamps to accept a
+        self-contained RFC 3339 stamp instead, which needs no year hint.
+        Also supports optional_priority, best_effort, and lenient_day
+        (zero-padded "Feb 05" as well as the RFC-compliant "Feb  5"). Malformed
+        input returns a structured error, never a crash.
+    - name: BuildRFC5424Line
+      input: BuildRFC5424LineInput
+      output: BuildRFC5424LineOutput
+      description: >-
+        Encode facility, severity, timestamp, hostname, app-name, procid,
+        msgid, structured-data elements, and a message into a single
+        well-formed RFC 5424 syslog line — the inverse of ParseRFC5424Message.
+        Every field is validated against its RFC 5424 grammar and length
+        bound before encoding; a value that would violate the grammar (an
+        overlong HOSTNAME, an out-of-range facility/severity, a malformed
+        SD-ID) is rejected with a structured error rather than silently
+        dropped from the output line.
+    - name: ParseSyslogBatch
+      input: ParseSyslogBatchInput
+      output: ParseSyslogBatchOutput
+      description: >-
+        Parse a newline-delimited batch of syslog lines (a log dump) into a
+        normalized list of records, one per input line, auto-detecting RFC
+        5424 vs RFC 3164 per line independently. A line that fails to parse
+        becomes its own failed entry (ok=false with its line number and
+        error) rather than aborting the whole batch. Bounded to 524288 bytes
+        and 20000 lines; an oversized batch is rejected up front with a
+        structured TOO_LARGE error instead of being silently truncated.
+    - name: ParseFramedSyslogStream
+      input: ParseFramedSyslogStreamInput
+      output: ParseFramedSyslogStreamOutput
+      description: >-
+        Decode an RFC 6587-framed syslog byte stream — as used over TCP/TLS
+        transport (RFC 5425/6587) — into a list of parsed SyslogMessage
+        records. Supports octet-counting framing (each message prefixed by
+        its decimal byte length) and non-transparent framing (each message
+        terminated by a trailer byte, LF by default or NUL via nul_trailer).
+        This is distinct from ParseSyslogBatch: framing here is RFC
+        6587's length/trailer-delimited wire format, not plain
+        newline-per-line text, so it correctly handles a message body that
+        itself contains embedded newlines under octet-counting. Bounded to
+        524288 bytes total.
+    - name: ListFacilitiesAndSeverities
+      input: ListFacilitiesAndSeveritiesInput
+      output: ListFacilitiesAndSeveritiesOutput
+      description: >-
+        Return the static reference tables every other node's facility/
+        severity decoding is drawn from: all 24 RFC 5427 facility codes
+        (number, short keyword, description) and all 8 syslog severity codes
+        (number, level name, short level name, description). Pass category
+        "facility" or "severity" to get just one table; empty returns both.
+        Useful for building a UI or validating a caller-supplied
+        facility/severity number without invoking a parse node.

@@ -1,0 +1,293 @@
+// This file defines the data contracts (messages) for your Axiom package.
+// Every node's --input and --output refers to a message defined here.
+//
+// Run `axiom create message <Name>` to scaffold a new message below.
+// Run `axiom generate` to compile these definitions into language bindings in gen/.
+//
+// DOCUMENTATION
+//   Comments written directly above a message or field declaration are extracted
+//   automatically at publish time and shown in the Axiom registry as documentation.
+//   Write your descriptions there — no separate doc files needed.
+//
+//   Leading comment  (no blank line before the declaration) → registry description ✓
+//   Detached comment (blank line before the declaration)    → ignored by registry  ✗
+//
+// This file is yours to edit. Axiom only appends new message blocks — it never
+// overwrites or removes content you have written.
+
+syntax = "proto3";
+
+package christiangeorgelucas.syslog_tools;
+
+option go_package = ".;gen";
+
+// A deterministic, structured rejection returned instead of a crash whenever
+// input cannot be honored. `code` is empty on success.
+// Stable codes: INVALID_INPUT (malformed/unrecognized syslog text, an out of
+// range PRI/facility/severity, or an unknown option value), TOO_LARGE (a
+// documented size/count bound on this node was exceeded), INTERNAL (the
+// wrapped parser faulted unexpectedly; the caller's input may be fine).
+message Error {
+  string code = 1;
+  string message = 2;
+}
+
+// One SD-ELEMENT from an RFC 5424 STRUCTURED-DATA field: an SD-ID plus its
+// SD-PARAM name/value pairs, e.g. the two elements in
+// `[exampleSDID@32473 iut="3" eventSource="Application"][examplePriority@32473 class="high"]`.
+message StructuredDataElement {
+  string id = 1;
+  map<string, string> params = 2;
+}
+
+// The canonical parsed-syslog-message envelope: produced by every Parse*
+// node and consumed by BuildRFC5424Line. `ok=false` means the input could
+// not be parsed at all — every other field is then at its zero value except
+// `raw` and `error`. When `ok=true`, fields hold only what the source
+// message actually carried: `has_priority`/`has_timestamp` distinguish
+// "present as zero" from "genuinely absent" (RFC 3164 senders commonly omit
+// PRI, and a Stamp-format RFC 3164 timestamp never carries a year — see
+// ParseRFC3164Message's `year` field).
+message SyslogMessage {
+  bool ok = 1;
+  Error error = 2;
+
+  // The exact message text this record was parsed from (post-framing,
+  // pre-normalization), with any trailing CR/LF stripped.
+  string raw = 3;
+
+  // Which grammar produced this record: "rfc5424", "rfc3164", or "" when
+  // ok=false.
+  string format = 4;
+
+  bool has_priority = 5;
+  // PRI value, 0-191 (facility*8 + severity). Meaningful only if has_priority.
+  int32 priority = 6;
+  // Facility number, 0-23.
+  int32 facility = 7;
+  // Facility keyword, e.g. "local0", "kern", "auth", "cron".
+  string facility_name = 8;
+  // Severity number, 0 (emergency) to 7 (debug).
+  int32 severity = 9;
+  // Severity level name, e.g. "warning", "notice", "error".
+  string severity_name = 10;
+
+  // RFC 5424 VERSION (currently always 1). 0 when format is not "rfc5424".
+  int32 version = 11;
+
+  bool has_timestamp = 12;
+  // Normalized to an RFC 3339 instant, carrying the UTC offset the source
+  // recorded (UTC when the source carried none). Empty when has_timestamp
+  // is false.
+  string timestamp = 13;
+  // The timestamp re-rendered in its source format. For RFC 3164 this is
+  // the traditional Stamp rendering ("Jan _2 15:04:05") reconstructed from
+  // the parsed month/day/hour/min/sec — reproduces a standard-compliant
+  // source's original text byte-for-byte, independent of whether a year
+  // was available to populate `timestamp`. For RFC 5424, whose wire
+  // timestamp is already RFC 3339, this mirrors `timestamp`.
+  string timestamp_raw = 14;
+
+  // Origin hostname. Empty when absent ("-" in the wire format normalizes
+  // to empty, matching RFC 5424's own NILVALUE convention).
+  string hostname = 15;
+  // RFC 5424 APP-NAME, or the RFC 3164 TAG (the program name portion).
+  string app_name = 16;
+  // RFC 5424 PROCID, or the RFC 3164 TAG's bracketed process id, if present.
+  string proc_id = 17;
+  // RFC 5424 MSGID. Always empty for RFC 3164 (no equivalent field).
+  string msg_id = 18;
+
+  // RFC 5424 STRUCTURED-DATA elements. Always empty for RFC 3164.
+  repeated StructuredDataElement structured_data = 19;
+
+  // The free-form MSG part.
+  string message = 20;
+}
+
+// ---- DecodePriority ----
+
+message DecodePriorityInput {
+  // A PRI value as a bare number ("165"), a bracketed prefix ("<165>"), or a
+  // full syslog line beginning with one ("<165>1 2026-...") — everything
+  // after a recognized "<NNN>" prefix, or after a bare number, is ignored.
+  string input = 1;
+}
+
+message DecodePriorityOutput {
+  bool ok = 1;
+  Error error = 2;
+  int32 priority = 3;
+  int32 facility = 4;
+  string facility_name = 5;
+  int32 severity = 6;
+  string severity_name = 7;
+}
+
+// ---- ParseSyslogMessage (auto-detect) ----
+
+message ParseSyslogMessageInput {
+  // A single syslog message (one line, no trailing framing). Format
+  // (RFC 5424 vs RFC 3164) is auto-detected. Bounded to 65536 bytes.
+  string line = 1;
+}
+
+// ---- ParseRFC5424Message ----
+
+message ParseRFC5424MessageInput {
+  // A single RFC 5424 syslog line, e.g.
+  // `<165>1 2026-07-22T22:14:15.003Z host app 1234 ID47 [ex@32473 iut="3"] An event occurred`.
+  // Bounded to 65536 bytes.
+  string line = 1;
+  // Accept a message with no "<PRI>" prefix (Priority/Facility/Severity are
+  // then absent). Default false — PRI is required.
+  bool optional_priority = 2;
+  // Recover and return the fields collected before a parse error, alongside
+  // that error, instead of failing outright. Default false.
+  bool best_effort = 3;
+  // Enforce RFC 5424 section 6.4's MSG encoding rule (a UTF-8 MSG must open
+  // with a BOM). Default false (accept any free-form MSG).
+  bool compliant_msg = 4;
+}
+
+// ---- ParseRFC3164Message ----
+
+message ParseRFC3164MessageInput {
+  // A single RFC 3164 (BSD syslog) line, e.g.
+  // `<34>Oct 11 22:14:15 mymachine su: 'su root' failed for lonvick`.
+  // Bounded to 65536 bytes.
+  string line = 1;
+  // The calendar year to combine with the source's year-less "Mon _2
+  // HH:MM:SS" Stamp timestamp. 0 (default) means "unknown": the output's
+  // `timestamp` is left empty (has_timestamp=false) and only `timestamp_raw`
+  // is populated, since a year-less instant cannot be normalized to RFC
+  // 3339 without guessing. Ignored when rfc3339_timestamps matches a
+  // self-contained RFC 3339 stamp instead.
+  int32 year = 2;
+  // Accept a message with no "<PRI>" prefix. Default false.
+  bool optional_priority = 3;
+  // Recover and return the fields collected before a parse error. Default false.
+  bool best_effort = 4;
+  // Also accept a full RFC 3339 timestamp (with its own year and, optionally,
+  // an offset) in place of the classic "Mon _2 HH:MM:SS" Stamp. Default false.
+  bool rfc3339_timestamps = 5;
+  // Accept a zero-padded day ("Feb 05") in addition to the RFC-compliant
+  // space-padded day ("Feb  5"). Default false.
+  bool lenient_day = 6;
+}
+
+// ---- BuildRFC5424Line ----
+
+message BuildRFC5424LineInput {
+  // Facility number, 0-23. Combined with severity to form PRI.
+  int32 facility = 1;
+  // Severity number, 0-7.
+  int32 severity = 2;
+  // An RFC 3339 timestamp, e.g. "2026-07-22T22:14:15.003Z". Empty emits the
+  // RFC 5424 NILVALUE ("-").
+  string timestamp = 3;
+  // Empty emits NILVALUE. Bounded to 255 bytes (RFC 5424 HOSTNAME).
+  string hostname = 4;
+  // Empty emits NILVALUE. Bounded to 48 bytes (RFC 5424 APP-NAME).
+  string app_name = 5;
+  // Empty emits NILVALUE. Bounded to 128 bytes (RFC 5424 PROCID).
+  string proc_id = 6;
+  // Empty emits NILVALUE. Bounded to 32 bytes (RFC 5424 MSGID).
+  string msg_id = 7;
+  // Empty emits NILVALUE ("-"). Each id and each param name is bounded to
+  // 32 bytes (RFC 5424 SD-ID / PARAM-NAME); param values may not contain
+  // control characters.
+  repeated StructuredDataElement structured_data = 8;
+  // The free-form MSG part. Bounded to 32768 bytes.
+  string message = 9;
+}
+
+message BuildRFC5424LineOutput {
+  bool ok = 1;
+  Error error = 2;
+  string line = 3;
+}
+
+// ---- ParseSyslogBatch ----
+
+message ParseSyslogBatchInput {
+  // Newline-delimited syslog messages (one per line; a line without a
+  // recognized PRI/grammar is reported as its own failed entry, not a
+  // batch-level error). Bounded to 524288 bytes and 20000 lines.
+  string text = 1;
+}
+
+message SyslogBatchEntry {
+  // 1-based line number within the input text.
+  int32 line_number = 1;
+  SyslogMessage message = 2;
+}
+
+message ParseSyslogBatchOutput {
+  bool ok = 1;
+  Error error = 2;
+  repeated SyslogBatchEntry entries = 3;
+  int32 total_lines = 4;
+  int32 parsed_ok = 5;
+  int32 parse_errors = 6;
+}
+
+// ---- ParseFramedSyslogStream ----
+
+message ParseFramedSyslogStreamInput {
+  // The raw byte stream, framed per RFC 6587. Bounded to 524288 bytes.
+  bytes data = 1;
+  // "octet_counting" (RFC 5425 style: each frame prefixed by its decimal
+  // byte length, e.g. "88 <PRI>...") or "non_transparent" (each frame
+  // terminated by a trailer byte — LF, the common case, unless
+  // nul_trailer is set).
+  string framing = 2;
+  // For framing="non_transparent": use NUL (0x00) as the frame trailer
+  // instead of the default LF.
+  bool nul_trailer = 3;
+  // Format of each framed message: "auto" (default; per-message RFC 5424 /
+  // RFC 3164 detection), "rfc5424", or "rfc3164".
+  string message_format = 4;
+}
+
+message ParseFramedSyslogStreamOutput {
+  bool ok = 1;
+  Error error = 2;
+  repeated SyslogMessage messages = 3;
+}
+
+// ---- ListFacilitiesAndSeverities ----
+
+message ListFacilitiesAndSeveritiesInput {
+  // Restrict the response to just "facilities" or just "severities".
+  // Empty (default) returns both.
+  string category = 1;
+}
+
+message FacilityInfo {
+  int32 number = 1;
+  // Short keyword, e.g. "local0", "kern", "auth".
+  string keyword = 2;
+  // Long description, e.g. "local use 0 (local0)".
+  string description = 3;
+}
+
+message SeverityInfo {
+  int32 number = 1;
+  // Long level name, e.g. "warning".
+  string level = 2;
+  // Short level name, e.g. "warning" is "warning" but "informational" is
+  // "info" — the syslog(3)-style short form.
+  string short_level = 3;
+  // Human description, e.g. "warning conditions".
+  string description = 4;
+}
+
+message ListFacilitiesAndSeveritiesOutput {
+  bool ok = 1;
+  Error error = 2;
+  // All 24 RFC 5427 facility codes, numbers 0-23.
+  repeated FacilityInfo facilities = 3;
+  // All 8 syslog severity codes, numbers 0-7.
+  repeated SeverityInfo severities = 4;
+}
