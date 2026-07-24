@@ -22,9 +22,6 @@ func ParseFramedSyslogStream(ctx context.Context, ax axiom.Context, input *gen.P
 	if len(data) == 0 {
 		return &gen.ParseFramedSyslogStreamOutput{Ok: false, Error: invalidInput("data is empty")}, nil
 	}
-	if len(data) > maxStreamBytes {
-		return &gen.ParseFramedSyslogStreamOutput{Ok: false, Error: tooLarge("data exceeds %d bytes", maxStreamBytes)}, nil
-	}
 	// framing has no default: octet-counting and non-transparent framing
 	// parse the SAME bytes completely differently, so silently guessing one
 	// on an empty/unrecognized value would misparse every message rather
@@ -66,7 +63,9 @@ func ParseFramedSyslogStream(ctx context.Context, ax axiom.Context, input *gen.P
 		var p syslog.Parser
 		switch framing {
 		case "octet_counting":
-			opts := []syslog.ParserOption{syslog.WithListener(listener), syslog.WithMaxMessageLength(maxLineBytes)}
+			// No WithMaxMessageLength override — the library's own default
+			// (octetcounting.DefaultMaxSize, per RFC 5425 §4.3.1) applies.
+			opts := []syslog.ParserOption{syslog.WithListener(listener)}
 			switch messageFormat {
 			case "rfc5424":
 				p = octetcounting.NewParser(opts...)
@@ -95,9 +94,6 @@ func ParseFramedSyslogStream(ctx context.Context, ax axiom.Context, input *gen.P
 	})
 	if callErr != nil {
 		return &gen.ParseFramedSyslogStreamOutput{Ok: false, Error: callErr}, nil
-	}
-	if len(results) > maxBatchLines {
-		return &gen.ParseFramedSyslogStreamOutput{Ok: false, Error: tooLarge("stream contains %d framed messages, exceeds the %d message limit", len(results), maxBatchLines)}, nil
 	}
 	return &gen.ParseFramedSyslogStreamOutput{Ok: true, Messages: results}, nil
 }

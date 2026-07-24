@@ -1,8 +1,8 @@
 // Package nodes implements the christiangeorgelucas/syslog-tools node
-// handlers. This file holds shared helpers: size bounds, panic-safe parser
-// invocation, PRI decoding, and conversion from the wrapped
-// github.com/leodido/go-syslog/v4 message types into this package's
-// canonical gen.SyslogMessage envelope.
+// handlers. This file holds shared helpers: RFC 5424 field-length bounds,
+// panic-safe parser invocation, PRI decoding, and conversion from the
+// wrapped github.com/leodido/go-syslog/v4 message types into this
+// package's canonical gen.SyslogMessage envelope.
 package nodes
 
 import (
@@ -20,21 +20,15 @@ import (
 	gen "christiangeorgelucas/syslog-tools/gen"
 )
 
-// Size/count bounds — enforced up front, before any parsing, so a caller
-// gets a structured TOO_LARGE error instead of the node doing unbounded
-// work. Chosen well under Axiom's ~1MiB deployed-ingress cap.
+// RFC 5424 field-length bounds — genuine spec constraints (§6.2), not
+// payload/DoS guards: a value longer than these can never be a
+// structurally valid RFC 5424 field, independent of transport size.
 const (
-	maxLineBytes     = 64 * 1024        // a single syslog message
-	maxBatchBytes    = 512 * 1024       // ParseSyslogBatch total input
-	maxBatchLines    = 20000            // ParseSyslogBatch line count
-	maxStreamBytes   = 512 * 1024       // ParseFramedSyslogStream total input
-	maxBuiltMsgBytes = 32 * 1024        // BuildRFC5424Line message field
-	maxHostnameBytes = 255              // RFC 5424 HOSTNAME
-	maxAppNameBytes  = 48               // RFC 5424 APP-NAME
-	maxProcIDBytes   = 128              // RFC 5424 PROCID
-	maxMsgIDBytes    = 32               // RFC 5424 MSGID
-	maxSDIDBytes     = 32               // RFC 5424 SD-ID / PARAM-NAME
-	maxDecodeInputSz = 256              // DecodePriority input
+	maxHostnameBytes = 255 // RFC 5424 HOSTNAME
+	maxAppNameBytes  = 48  // RFC 5424 APP-NAME
+	maxProcIDBytes   = 128 // RFC 5424 PROCID
+	maxMsgIDBytes    = 32  // RFC 5424 MSGID
+	maxSDIDBytes     = 32  // RFC 5424 SD-ID / PARAM-NAME
 )
 
 func errOut(code, msg string) *gen.Error {
@@ -43,10 +37,6 @@ func errOut(code, msg string) *gen.Error {
 
 func invalidInput(format string, args ...any) *gen.Error {
 	return errOut("INVALID_INPUT", fmt.Sprintf(format, args...))
-}
-
-func tooLarge(format string, args ...any) *gen.Error {
-	return errOut("TOO_LARGE", fmt.Sprintf(format, args...))
 }
 
 func internalErr(format string, args ...any) *gen.Error {
@@ -72,9 +62,6 @@ func decodePriorityText(input string) (int, *gen.Error) {
 	s := strings.TrimSpace(input)
 	if s == "" {
 		return 0, invalidInput("input is empty")
-	}
-	if len(s) > maxDecodeInputSz {
-		return 0, tooLarge("input exceeds %d bytes", maxDecodeInputSz)
 	}
 	var numText string
 	if strings.HasPrefix(s, "<") {

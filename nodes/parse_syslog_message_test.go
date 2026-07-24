@@ -107,8 +107,11 @@ func TestParseSyslogMessage_ErrorPath(t *testing.T) {
 	}
 }
 
-// TestParseSyslogMessage_OversizedLine exercises the input->cost bound.
-func TestParseSyslogMessage_OversizedLine(t *testing.T) {
+// TestParseSyslogMessage_LargeMalformedLine confirms a large line that
+// isn't a valid syslog message still fails cleanly (structured error, not
+// a crash) — this package no longer caps line length itself, since the
+// platform's ingress/transport already bounds request size.
+func TestParseSyslogMessage_LargeMalformedLine(t *testing.T) {
 	ctx := context.Background()
 	ax := newTestContext(t)
 
@@ -121,9 +124,9 @@ func TestParseSyslogMessage_OversizedLine(t *testing.T) {
 		t.Fatalf("unexpected transport error: %v", err)
 	}
 	if got.Ok {
-		t.Fatalf("got ok=true for a 70000-byte line, want TOO_LARGE")
+		t.Fatalf("got ok=true for a 70000-byte non-syslog line, want a structured error")
 	}
-	if got.Error.Code != "TOO_LARGE" {
-		t.Errorf("Error.Code = %q, want TOO_LARGE", got.Error.Code)
+	if got.Error.Code != "INVALID_INPUT" {
+		t.Errorf("Error.Code = %q, want INVALID_INPUT", got.Error.Code)
 	}
 }

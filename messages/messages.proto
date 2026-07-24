@@ -24,9 +24,9 @@ option go_package = ".;gen";
 // A deterministic, structured rejection returned instead of a crash whenever
 // input cannot be honored. `code` is empty on success.
 // Stable codes: INVALID_INPUT (malformed/unrecognized syslog text, an out of
-// range PRI/facility/severity, or an unknown option value), TOO_LARGE (a
-// documented size/count bound on this node was exceeded), INTERNAL (the
-// wrapped parser faulted unexpectedly; the caller's input may be fine).
+// range PRI/facility/severity, an unknown option value, or a value that
+// exceeds an RFC 5424 field's own length), INTERNAL (the wrapped parser
+// faulted unexpectedly; the caller's input may be fine).
 message Error {
   string code = 1;
   string message = 2;
@@ -213,7 +213,7 @@ message BuildRFC5424LineOutput {
 message ParseSyslogBatchInput {
   // Newline-delimited syslog messages (one per line; a line without a
   // recognized PRI/grammar is reported as its own failed entry, not a
-  // batch-level error). Bounded to 524288 bytes and 20000 lines.
+  // batch-level error).
   string text = 1;
 }
 

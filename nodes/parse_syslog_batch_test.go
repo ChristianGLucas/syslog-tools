@@ -67,10 +67,11 @@ func TestParseSyslogBatch_Empty(t *testing.T) {
 	}
 }
 
-// TestParseSyslogBatch_TooManyLines exercises the input->cost line-count
-// bound with a structured, deterministic rejection instead of doing
-// unbounded work.
-func TestParseSyslogBatch_TooManyLines(t *testing.T) {
+// TestParseSyslogBatch_ManyLinesNoCrash confirms a large line count is
+// processed whole rather than rejected — this package no longer caps
+// line count itself, since the platform's ingress/transport and sandbox
+// already bound request size and compute time.
+func TestParseSyslogBatch_ManyLinesNoCrash(t *testing.T) {
 	ctx := context.Background()
 	ax := newTestContext(t)
 
@@ -82,17 +83,18 @@ func TestParseSyslogBatch_TooManyLines(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Ok {
-		t.Fatalf("got ok=true for 20001 lines, want TOO_LARGE")
+	if !got.Ok {
+		t.Fatalf("got ok=false, want ok=true (per-line failures do not fail the batch)")
 	}
-	if got.Error.Code != "TOO_LARGE" {
-		t.Errorf("Error.Code = %q, want TOO_LARGE", got.Error.Code)
+	if got.TotalLines != 20001 || got.ParseErrors != 20001 {
+		t.Errorf("TotalLines=%d ParseErrors=%d, want 20001/20001 (each \"x\" line is not valid syslog)", got.TotalLines, got.ParseErrors)
 	}
 }
 
-// TestParseSyslogBatch_TooManyBytes exercises the input->cost byte-size
-// bound.
-func TestParseSyslogBatch_TooManyBytes(t *testing.T) {
+// TestParseSyslogBatch_LargeTextNoCrash confirms a large batch text is
+// processed whole rather than rejected — this package no longer caps
+// batch byte size itself.
+func TestParseSyslogBatch_LargeTextNoCrash(t *testing.T) {
 	ctx := context.Background()
 	ax := newTestContext(t)
 
@@ -101,10 +103,10 @@ func TestParseSyslogBatch_TooManyBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Ok {
-		t.Fatalf("got ok=true for a 600000-byte batch, want TOO_LARGE")
+	if !got.Ok {
+		t.Fatalf("got ok=false, want ok=true (per-line failures do not fail the batch)")
 	}
-	if got.Error.Code != "TOO_LARGE" {
-		t.Errorf("Error.Code = %q, want TOO_LARGE", got.Error.Code)
+	if got.TotalLines != 1 || got.ParseErrors != 1 {
+		t.Errorf("TotalLines=%d ParseErrors=%d, want 1/1 (a single 600000-byte non-syslog line)", got.TotalLines, got.ParseErrors)
 	}
 }

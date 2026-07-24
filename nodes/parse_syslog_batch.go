@@ -18,17 +18,11 @@ import (
 // rather than aborting the whole batch.
 func ParseSyslogBatch(ctx context.Context, ax axiom.Context, input *gen.ParseSyslogBatchInput) (*gen.ParseSyslogBatchOutput, error) {
 	text := input.GetText()
-	if len(text) > maxBatchBytes {
-		return &gen.ParseSyslogBatchOutput{Ok: false, Error: tooLarge("batch text exceeds %d bytes", maxBatchBytes)}, nil
-	}
 	if text == "" {
 		return &gen.ParseSyslogBatchOutput{Ok: true, Entries: nil}, nil
 	}
 
 	lines := strings.Split(text, "\n")
-	if len(lines) > maxBatchLines {
-		return &gen.ParseSyslogBatchOutput{Ok: false, Error: tooLarge("batch has %d lines, exceeds the %d line limit", len(lines), maxBatchLines)}, nil
-	}
 
 	out := &gen.ParseSyslogBatchOutput{Ok: true}
 	m := auto.NewMachine()

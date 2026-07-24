@@ -21,10 +21,6 @@ func ParseSyslogMessage(ctx context.Context, ax axiom.Context, input *gen.ParseS
 	if raw == "" {
 		return failMessage(raw, invalidInput("line is empty")), nil
 	}
-	if len(raw) > maxLineBytes {
-		return failMessage(raw, tooLarge("line exceeds %d bytes", maxLineBytes)), nil
-	}
-
 	var result *gen.SyslogMessage
 	callErr := safeCall(func() *gen.Error {
 		m := auto.NewMachine()

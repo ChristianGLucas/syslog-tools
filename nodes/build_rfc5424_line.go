@@ -66,9 +66,6 @@ func BuildRFC5424Line(ctx context.Context, ax axiom.Context, input *gen.BuildRFC
 	if len(input.GetMsgId()) > maxMsgIDBytes || (input.GetMsgId() != "" && !isRFC5424PrintUSASCII(input.GetMsgId())) {
 		return &gen.BuildRFC5424LineOutput{Ok: false, Error: invalidInput("msg_id must be <= %d bytes of printable US-ASCII", maxMsgIDBytes)}, nil
 	}
-	if len(input.GetMessage()) > maxBuiltMsgBytes {
-		return &gen.BuildRFC5424LineOutput{Ok: false, Error: tooLarge("message exceeds %d bytes", maxBuiltMsgBytes)}, nil
-	}
 	if hasLineBreak(input.GetMessage()) {
 		return &gen.BuildRFC5424LineOutput{Ok: false, Error: invalidInput("message must not contain a CR or LF")}, nil
 	}

@@ -121,16 +121,17 @@ func TestParseFramedSyslogStream_ErrorPath(t *testing.T) {
 		t.Errorf("bogus framing: got ok=true, want a structured error")
 	}
 
+	// This package no longer caps stream byte size itself — the platform's
+	// ingress/transport already bounds request size. A large malformed
+	// stream must still be handled cleanly (no crash), not rejected by a
+	// self-imposed size guard.
 	huge := make([]byte, 600000)
 	got4, err := nodes.ParseFramedSyslogStream(ctx, ax, &gen.ParseFramedSyslogStreamInput{Data: huge, Framing: "octet_counting"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got4.Ok {
-		t.Errorf("oversized data: got ok=true, want TOO_LARGE")
-	}
-	if got4.Error.Code != "TOO_LARGE" {
-		t.Errorf("Error.Code = %q, want TOO_LARGE", got4.Error.Code)
+	if !got4.Ok {
+		t.Errorf("large data: got ok=false (%v), want ok=true (a malformed frame is reported per-message, not as a batch failure)", got4.Error)
 	}
 }
 

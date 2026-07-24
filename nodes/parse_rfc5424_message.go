@@ -18,10 +18,6 @@ func ParseRFC5424Message(ctx context.Context, ax axiom.Context, input *gen.Parse
 	if raw == "" {
 		return failMessage(raw, invalidInput("line is empty")), nil
 	}
-	if len(raw) > maxLineBytes {
-		return failMessage(raw, tooLarge("line exceeds %d bytes", maxLineBytes)), nil
-	}
-
 	opts := rfc5424Options(input.GetOptionalPriority(), input.GetBestEffort(), input.GetCompliantMsg())
 
 	var result *gen.SyslogMessage

@@ -18,9 +18,6 @@ func ParseRFC3164Message(ctx context.Context, ax axiom.Context, input *gen.Parse
 	if raw == "" {
 		return failMessage(raw, invalidInput("line is empty")), nil
 	}
-	if len(raw) > maxLineBytes {
-		return failMessage(raw, tooLarge("line exceeds %d bytes", maxLineBytes)), nil
-	}
 	if input.GetYear() != 0 && (input.GetYear() < 1970 || input.GetYear() > 9999) {
 		return failMessage(raw, invalidInput("year %d is out of range [1970, 9999]", input.GetYear())), nil
 	}

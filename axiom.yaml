@@ -1,5 +1,5 @@
 name: christiangeorgelucas/syslog-tools
-version: 0.1.0
+version: 0.2.0
 language: go
 description: >-
   Deterministic syslog WIRE MESSAGE parsing and construction — RFC 5424
